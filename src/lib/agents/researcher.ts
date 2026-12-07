@@ -1,5 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { makeReport } from "@/lib/report";
+import { cacheGet, cacheSet } from "@/lib/cache";
+import { rateLimit } from "@/lib/queue/ratelimit";
 
 type WebsiteStatus = "no_website_verified" | "website_unavailable" | "website_exists" | "unknown";
 
@@ -15,9 +17,14 @@ export interface ResearchInput {
 
 async function overpassSearch(input: ResearchInput): Promise<any[]> {
   const q = input.area ? `${input.area}, ${input.city}` : input.city;
-  // Nominatim geocode
-  const nom = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`, { headers: { "User-Agent": "muneeb-autopilot/1.0" } });
-  const nomJ = await nom.json();
+  const cacheKey = "nom:" + q;
+  let nomJ = cacheGet<any[]>(cacheKey);
+  if (!nomJ) {
+    await rateLimit(1100);
+    const nom = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`, { headers: { "User-Agent": "muneeb-autopilot/1.0" } });
+    nomJ = await nom.json();
+    cacheSet(cacheKey, nomJ, 3600000);
+  }
   const { lat, lon } = nomJ?.[0] ?? {};
   if (!lat || !lon) return [];
   const radius = 5000;
@@ -30,13 +37,17 @@ async function overpassSearch(input: ResearchInput): Promise<any[]> {
 
 async function verifyWebsite(url?: string): Promise<WebsiteStatus> {
   if (!url) return "no_website_verified";
-  try {
-    const r = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(8000) });
-    if (r.ok) return "website_exists";
-    return "website_unavailable";
-  } catch {
-    return "website_unavailable";
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(8000) });
+      if (r.ok) return "website_exists";
+      return "website_unavailable";
+    } catch {
+      if (i === 1) return "website_unavailable";
+      await new Promise((r) => setTimeout(r, 500));
+    }
   }
+  return "unknown";
 }
 
 function scoreLead(l: { websiteStatus: WebsiteStatus; hasPhone: boolean; hasAddress: boolean; rating?: number; reviews?: number; source: string }): number {
