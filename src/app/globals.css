@@ -1,0 +1,6 @@
+:root { --navy: #0a1628; --gold: #d4af37; --black: #000; }
+body { background: var(--navy); color: #e8e8e8; margin: 0; font-family: system-ui, sans-serif; }
+.card { background: #111c33; border: 1px solid #1f2a44; border-radius: 12px; padding: 16px; margin: 12px; }
+.btn { padding: 10px 16px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; }
+.btn-gold { background: var(--gold); color: #000; }
+.btn-red { background: #c0392b; color: #fff; }
